@@ -1,0 +1,120 @@
+import express from "express";
+
+export const app = express();
+
+// Parse incoming JSON bodies into req.body
+app.use(express.json());
+
+let nextId = 3;
+let posts = [
+  { id: 1, title: "Intro to Node", status: "published" },
+  { id: 2, title: "Express Basics", status: "draft" },
+];
+
+// GET all posts (optional filter: ?status=published)
+app.get("/api/v1/posts", (req, res) => {
+  const { status } = req.query;
+
+  let result = posts;
+
+  if (status) {
+    result = result.filter((p) => p.status === status);
+  }
+
+  res.status(200).json(result);
+});
+
+// GET single post by id
+app.get("/api/v1/posts/:id", (req, res) => {
+  const id = Number(req.params.id);
+
+  if (Number.isNaN(id)) {
+    return res.status(400).json({ message: "ID must be a number" });
+  }
+
+  const post = posts.find((p) => p.id === id);
+
+  if (!post) {
+    return res.status(404).json({ message: "Post not found" });
+  }
+
+  res.status(200).json(post);
+});
+
+// POST create a new post
+app.post("/api/v1/posts", (req, res) => {
+  const { title, status } = req.body ?? {};
+
+  if (!title) {
+    return res.status(400).json({ message: "Title is required" });
+  }
+
+  const newPost = {
+    id: nextId++,
+    title,
+    status: status === "published" ? "published" : "draft",
+  };
+
+  posts.push(newPost);
+  res.status(201).json(newPost);
+});
+
+// 404 fallback (MUST be last — Express 5 safe)
+app.use((req, res) => {
+  res.status(404).json({
+    message: `Route not found: ${req.method} ${req.originalUrl}`,
+  });
+});
+
+// DELETE /api/v1/posts/:id
+app.delete("/api/v1/posts/:id", (req, res) => {
+  const id = Number(req.params.id);
+
+  if (Number.isNaN(id)) {
+    return res.status(400).json({ message: "ID must be a number" });
+  }
+
+  const exists = posts.some((p) => p.id === id);
+
+  if (!exists) {
+    return res.status(404).json({ message: "Post not found" });
+  }
+
+  posts = posts.filter((p) => p.id !== id);
+  res.status(200).json({ message: "Post deleted" });
+});
+
+
+HTTP Methods (The Action):
+
+URL is the thing (/posts), method is the action.
+GET = read · POST = create · PATCH = edit part · PUT = replace all · DELETE = remove.
+Remind them: never name routes /getPosts or /deletePost.
+
+req.params (Which one?):
+
+Lives inside the URL path (/posts/:id).
+Use it to target one specific item.
+Point out: it's always a string, so convert it before comparing with a numeric ID.
+
+req.query (Filter / Search?):
+
+Lives after ? in the URL (?status=published).
+Optional! The same URL still works with or without it.
+Used for filtering, searching, sorting, and pagination.
+
+req.body (What data?):
+
+Hidden inside the request, not visible in the URL.
+Used for creating or updating data (POST, PUT, PATCH).
+Without express.json() or Content-Type: application/json, it stays undefined.
+
+req.headers (Extra metadata):
+
+Carries info about the request (format, browser/client info, auth tokens later in Week 2).
+Node automatically lowercases header names.
+
+Status Codes (Quick Traffic Lights):
+
+200 = worked · 201 = created · 400 = client sent bad/missing data · 404 = doesn't exist · 500 = server bug.
+Tell them: "Never send 200 OK with { error: 'Not found' } — frontend code checks the status code first."

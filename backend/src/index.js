@@ -1,6 +1,8 @@
-import { app } from "./app.js";
+// import { app } from "./app.js";
+
 import dotenv  from "dotenv"
 import { connectdatabase } from "./db/database.js";
+import { app } from "./test.js";
 
 dotenv.config({path:"./.env"})
 
