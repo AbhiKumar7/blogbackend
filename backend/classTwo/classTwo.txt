@@ -1,0 +1,290 @@
+
+
+
+================================================================
+NODE.JS + EXPRESS 5 + MYSQL BLOG PROJECT COURSE
+WEEK 1 - DAY 3: MIDDLEWARE & MODULAR ROUTERS (TEACHING NOTES)
+================================================================
+
+DURATION: 90 minutes
+
+SESSION TIMELINE
+----------------
+- 00-15 min : Recap Day 2 (methods, params/query/body, status codes) + Q&A
+- 15-35 min : Concepts (Middleware analogy, 3 types, Router analogy)
+- 35-75 min : Live coding (custom logger, cors/morgan, route guard, Router split)
+- 75-90 min : Common mistakes + student mini-task
+
+LEARNING OBJECTIVES
+-------------------
+By the end of Day 3, students will be able to:
+1. Explain what middleware is and how next() controls request flow.
+2. Use built-in, third-party (cors, morgan), and custom middleware.
+3. Add route-level middleware to protect or validate specific routes.
+4. Split a growing app.js into clean modular files with express.Router().
+
+
+----------------------------------------------------------------
+1. TWO SIMPLE ANALOGIES (EXPLAIN FIRST!)
+----------------------------------------------------------------
+1) Middleware = Airport Security Checkpoints
+   Every request walks through checkpoints before reaching the route handler:
+
+     Request
+        |
+        v
+     [ express.json() ]  --> Opens the bag (parses JSON body)
+        | next()
+        v
+     [ Logger ]          --> Writes down who entered & when
+        | next()
+        v
+     [ Route Guard ]     --> Stops bad requests OR lets them pass
+        | next()
+        v
+     [ Route Handler ]   --> Sends the final response!
+
+   Every middleware has ONLY 2 choices:
+   - Call next()                    -> "Pass to the next step."
+   - Send res.status(...).json(...) -> "Stop right here and reply."
+
+2) Modular Routers = Hospital Departments
+   Instead of putting EVERY route inside app.js, give each feature its own file:
+   - src/routes/health.routes.js  -> /api/v1/health
+   - src/routes/post.routes.js    -> /api/v1/posts
+   - src/routes/auth.routes.js    -> /api/v1/auth (Week 2)
+
+
+----------------------------------------------------------------
+2. THE 3 TYPES OF MIDDLEWARE
+----------------------------------------------------------------
+1) Built-in     : express.json()         (comes inside Express)
+2) Third-party  : cors(), morgan("dev")  (installed via npm)
+3) Custom       : logger, validatePost   (written by us; later: auth)
+
+
+----------------------------------------------------------------
+3. LIVE CODING STEP 0: INSTALL PACKAGES
+----------------------------------------------------------------
+Run in terminal:
+  npm install cors morgan
+
+
+----------------------------------------------------------------
+4. LIVE CODING STEP 1: CUSTOM LOGGER ("AHA!" MOMENT)
+----------------------------------------------------------------
+Demo A (WITHOUT next() - request hangs forever!):
+
+  app.use((req, res, next) => {
+    console.log(`${req.method} ${req.originalUrl}`);
+    // Intentionally missing next()!
+  });
+
+Test in Postman: GET /api/v1/posts
+- Terminal prints: GET /api/v1/posts
+- Postman spins forever!
+
+Demo B (ADD next() - works instantly!):
+
+  app.use((req, res, next) => {
+    console.log(`${req.method} ${req.originalUrl}`);
+    next(); // Wave the request through!
+  });
+
+
+----------------------------------------------------------------
+5. LIVE CODING STEP 2: ADD THIRD-PARTY MIDDLEWARE
+----------------------------------------------------------------
+Replace the manual logger with morgan + add cors:
+
+  import cors from "cors";
+  import morgan from "morgan";
+
+  app.use(cors());
+  app.use(morgan("dev")); // Prints: GET /api/v1/posts 200 4.123 ms
+  app.use(express.json());
+
+
+----------------------------------------------------------------
+6. LIVE CODING STEP 3: ROUTE-LEVEL MIDDLEWARE
+----------------------------------------------------------------
+Middleware doesn't have to run on every route. Put a guard on ONE route:
+
+  const validatePostTitle = (req, res, next) => {
+    const { title } = req.body ?? {};
+
+    if (!title || title.trim().length < 3) {
+      // Stop early - do NOT call next()!
+      return res.status(400).json({
+        success: false,
+        message: "Title must be at least 3 characters",
+      });
+    }
+
+    next(); // Valid! Pass to the route handler
+  };
+
+  // validatePostTitle sits BETWEEN the path and the handler
+  router.post("/", validatePostTitle, (req, res) => {
+    // Runs ONLY when title is valid
+  });
+
+Test in Postman:
+- POST /api/v1/posts with { "title": "Hi" }            -> 400 (stopped early)
+- POST /api/v1/posts with { "title": "Hello Express" } -> 201 (passed through)
+
+Teaching tip: Tell students that Week 2's login check middleware works the
+exact same way!
+
+
+----------------------------------------------------------------
+7. LIVE CODING STEP 4: SPLIT INTO MODULAR ROUTERS
+----------------------------------------------------------------
+Target folder layout:
+  src/
+    index.js
+    app.js
+    routes/
+      health.routes.js
+      post.routes.js
+
+--- FILE: src/routes/health.routes.js ---
+import { Router } from "express";
+
+const router = Router();
+
+// Mounted at /api/v1/health -> becomes GET /api/v1/health
+router.get("/", (req, res) => {
+  res.status(200).json({ success: true, message: "Server is healthy" });
+});
+
+export default router;
+
+
+--- FILE: src/routes/post.routes.js ---
+import { Router } from "express";
+
+const router = Router();
+
+let nextId = 3;
+let posts = [
+  { id: 1, title: "Intro to Node", status: "published" },
+  { id: 2, title: "Express Basics", status: "draft" },
+];
+
+// Route-level middleware (reusable guard)
+const validatePostTitle = (req, res, next) => {
+  const { title } = req.body ?? {};
+
+  if (!title || title.trim().length < 3) {
+    return res.status(400).json({
+      success: false,
+      message: "Title must be at least 3 characters",
+    });
+  }
+
+  next();
+};
+
+// Becomes: GET /api/v1/posts
+router.get("/", (req, res) => {
+  const { status } = req.query;
+  let result = posts;
+
+  if (status) {
+    result = result.filter((p) => p.status === status);
+  }
+
+  res.status(200).json(result);
+});
+
+// Becomes: GET /api/v1/posts/:id
+router.get("/:id", (req, res) => {
+  const id = Number(req.params.id);
+
+  if (Number.isNaN(id)) {
+    return res.status(400).json({ message: "ID must be a number" });
+  }
+
+  const post = posts.find((p) => p.id === id);
+
+  if (!post) {
+    return res.status(404).json({ message: "Post not found" });
+  }
+
+  res.status(200).json(post);
+});
+
+// Becomes: POST /api/v1/posts
+router.post("/", validatePostTitle, (req, res) => {
+  const { title, status } = req.body ?? {};
+
+  const newPost = {
+    id: nextId++,
+    title: title.trim(),
+    status: status === "published" ? "published" : "draft",
+  };
+
+  posts.push(newPost);
+  res.status(201).json(newPost);
+});
+
+export default router;
+
+
+--- FILE: src/app.js ---
+import express from "express";
+import cors from "cors";
+import morgan from "morgan";
+
+import healthRoutes from "./routes/health.routes.js";
+import postRoutes from "./routes/post.routes.js";
+
+export const app = express();
+
+// 1. Global middleware
+app.use(cors());
+app.use(morgan("dev"));
+app.use(express.json());
+
+// 2. Mount modular routers
+app.use("/api/v1/health", healthRoutes);
+app.use("/api/v1/posts", postRoutes);
+
+// 3. 404 fallback (ALWAYS last - Express 5 safe)
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: `Route not found: ${req.method} ${req.originalUrl}`,
+  });
+});
+
+
+----------------------------------------------------------------
+8. COMMON STUDENT MISTAKES
+----------------------------------------------------------------
+1) Forgetting next() -> request hangs forever in Postman.
+2) Sending a response AND calling next() -> ERR_HTTP_HEADERS_SENT crash.
+3) Doubling the URL prefix:
+   app.use("/api/v1/posts", postRoutes) + router.get("/posts", ...)
+   creates /api/v1/posts/posts! Inside post.routes.js, use "/" and "/:id".
+4) Forgetting ".js" in ESM imports:
+   Write "./routes/post.routes.js", NOT "./routes/post.routes".
+5) Placing middleware AFTER the routes it is meant to run for.
+
+
+----------------------------------------------------------------
+9. STUDENT MINI-TASK / HOMEWORK
+----------------------------------------------------------------
+Create src/routes/category.routes.js with 3 hardcoded categories
+(Node.js, MySQL, Express). Mount it in src/app.js at /api/v1/categories
+and test GET /api/v1/categories in Postman.
+
+
+----------------------------------------------------------------
+10. 1-LINE BRIDGE TO DAY 4
+----------------------------------------------------------------
+"Our folder structure now looks like a real production API - tomorrow
+(Day 4), we finally connect MySQL & Sequelize so our data stops
+disappearing on restart!"
+================================================================
